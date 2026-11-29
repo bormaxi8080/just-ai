@@ -137,8 +137,9 @@ and schema validation must reflect each tool's actual side effects.
 
 Resolve Codebase Memory MCP projects by the current checkout root. Verify source
 availability and changed symbols, not only a ready status. Generated index
-artifacts are stored under `.codebase-memory/`; dependency directories and editor
-build output are ignored, while package lockfiles are tracked.
+artifacts are stored locally under `.codebase-memory/` and must not be tracked
+in Git or force-added. Dependency directories and editor build output are
+ignored, while package lockfiles are tracked.
 
 ## Index quality gates
 

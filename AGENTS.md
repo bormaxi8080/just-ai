@@ -12,6 +12,9 @@ If the path or source is stale, refresh this checkout with `index_repository`
 (`mode=full`, `persistence=true`). Never trust a ready status alone. If MCP is
 unavailable, state that limitation and inspect the checkout directly.
 
+Keep `.codebase-memory/` local and ignored by Git. Never track or force-add
+its index artifacts or other generated files, including after an index refresh.
+
 Preserve the upstream just implementation. Keep companion changes in their
 own commits and upstream synchronization in a separate merge commit. Do not
 publish releases or push unless requested. Refresh and verify the graph after
