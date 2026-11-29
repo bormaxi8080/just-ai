@@ -52,6 +52,29 @@ fn powershell_utf8() {
 }
 
 #[test]
+fn powershell_shebang_on_unix_has_no_bom() {
+  if cfg!(not(unix)) {
+    return;
+  }
+
+  let tempdir = tempdir();
+
+  #[cfg(unix)]
+  std::os::unix::fs::symlink(which("bash").unwrap(), tempdir.path().join("pwsh")).unwrap();
+
+  Test::with_tempdir(tempdir)
+    .justfile(
+      "
+        foo:
+          #!{{justfile_directory()}}/pwsh
+          echo bar
+      ",
+    )
+    .stdout("bar\n")
+    .success();
+}
+
+#[test]
 fn cmd() {
   if cfg!(not(windows)) {
     return;

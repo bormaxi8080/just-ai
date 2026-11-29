@@ -75,6 +75,18 @@ fn default<T: Default>() -> T {
   Default::default()
 }
 
+fn just() -> Command {
+  let mut command = Command::new(JUST);
+
+  for (key, _) in env::vars() {
+    if key.starts_with("JUST_") {
+      command.env_remove(key);
+    }
+  }
+
+  command
+}
+
 #[macro_use]
 mod test;
 
@@ -106,6 +118,7 @@ mod delimiters;
 mod dependencies;
 mod directories;
 mod dotenv;
+mod dry_run;
 mod dump;
 mod edit;
 mod equals;
@@ -121,8 +134,10 @@ mod function_definitions;
 mod functions;
 #[cfg(unix)]
 mod global;
+mod global_fallback_justfile;
 mod groups;
 mod guards;
+mod help;
 mod ignore_comments;
 mod imports;
 mod init;

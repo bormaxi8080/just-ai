@@ -131,6 +131,27 @@ impl Subcommand {
     self.into()
   }
 
+  fn help_module(justfile: &Justfile, arguments: &[String]) -> Option<Modulepath> {
+    let (last, path) = arguments.split_last()?;
+
+    if last != "--help" && last != "-h" {
+      return None;
+    }
+
+    let path = Modulepath::try_from(
+      path
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<&str>>()
+        .as_slice(),
+    )
+    .ok()?;
+
+    justfile.submodule(&path)?;
+
+    Some(path)
+  }
+
   fn default_list_module(
     config: &Config,
     justfile: &Justfile,
@@ -177,6 +198,10 @@ impl Subcommand {
           SearchConfig::FromInvocationDirectory | SearchConfig::FromSearchDirectory { .. }
         );
 
+      if let Some(path) = Self::help_module(justfile, arguments) {
+        return Self::usage(config, justfile, &path);
+      }
+
       if let Some(path) = Self::default_list_module(config, justfile, arguments) {
         return Self::list(config, justfile, &path);
       }
@@ -193,8 +218,9 @@ impl Subcommand {
         };
 
         if config.verbosity.loquacious() {
-          eprintln!(
-            "Trying {}",
+          let path = if search.global_fallback_used {
+            search.justfile.clone()
+          } else {
             starting_parent
               .strip_prefix(search.justfile_parent())
               .unwrap()
@@ -202,7 +228,8 @@ impl Subcommand {
               .map(|_| Utf8Component::ParentDir)
               .collect::<Utf8PathBuf>()
               .join(search.justfile.file_name().unwrap())
-          );
+          };
+          eprintln!("Trying {path}");
         }
 
         compilation = Self::compile(config, loader, &search)?;
@@ -272,19 +299,16 @@ impl Subcommand {
       return Err(Error::NoChoosableRecipes);
     }
 
+    let mut command = justfile.settings.shell_command(config);
+
     let chooser = if let Some(chooser) = chooser {
       chooser.as_str().into()
     } else {
-      let mut chooser = String::new();
-      chooser.push_str("fzf --multi --preview 'just --unstable --color always --justfile \"");
-      chooser.push_str(search.justfile.as_str());
-      chooser.push_str("\" --show {}'");
-      chooser
+      command.env("JUST_JUSTFILE", &search.justfile);
+      "fzf --multi --preview 'just --unstable --color always --show {}'".into()
     };
 
-    let result = justfile
-      .settings
-      .shell_command(config)
+    let result = command
       .shell_arg(&chooser)
       .current_dir(&search.working_directory)
       .stdin(Stdio::piped())
@@ -355,14 +379,11 @@ impl Subcommand {
       path: path.clone(),
     };
 
-    let dir = match fs::read_dir(&path) {
-      Err(err) if err.kind() == io::ErrorKind::NotFound => {
-        if config.verbosity.loud() {
-          eprintln!("recipe cache not found");
-        }
-        return Ok(());
+    let Some(dir) = filesystem::read_dir_opt(&path)? else {
+      if config.verbosity.loud() {
+        eprintln!("recipe cache not found");
       }
-      result => result.map_err(context)?,
+      return Ok(());
     };
 
     let mut removed = 0;
@@ -379,28 +400,16 @@ impl Subcommand {
       }
 
       if let Some(prefix) = prefix {
-        let json = fs::read_to_string(&path).map_err(|source| Error::FilesystemIo {
-          source,
-          path: path.clone(),
-        })?;
+        let file = filesystem::open(&path)?;
 
-        if !json.is_empty() {
-          let entry =
-            serde_json::from_str::<CacheEntry>(&json).map_err(|source| Error::CacheEntryRead {
-              source,
-              path: path.clone(),
-            })?;
-
-          if !entry.recipe.starts_with(prefix) {
-            continue;
-          }
+        if let Some(entry) = CacheEntry::load(&file, &path)?
+          && !entry.recipe.starts_with(prefix)
+        {
+          continue;
         }
       }
 
-      fs::remove_file(&path).map_err(|source| Error::FilesystemIo {
-        source,
-        path: path.clone(),
-      })?;
+      filesystem::remove_file(&path)?;
 
       removed += 1;
     }
@@ -480,9 +489,7 @@ impl Subcommand {
   }
 
   fn format<'src>(config: &Config, loader: &'src Loader, search: &Search) -> RunResult<'src> {
-    let root = search.justfile_parent();
-
-    let (path, src) = loader.load(root, &search.justfile)?;
+    let (path, src) = loader.load(&search.justfile, &search.justfile)?;
 
     let ast = Parser::parse_source(
       &mut Numerator::new(),
@@ -490,6 +497,10 @@ impl Subcommand {
       &Source::root(&search.justfile),
       src,
     )?;
+
+    if let Some(token) = ast.dropped_comment {
+      return Err(Error::FormatDroppedComment { token });
+    }
 
     let formatted = ast
       .color_display(

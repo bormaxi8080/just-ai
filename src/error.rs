@@ -169,6 +169,9 @@ pub(crate) enum Error<'src> {
     switch: Switch,
   },
   FormatCheckFoundDiff,
+  FormatDroppedComment {
+    token: Token<'src>,
+  },
   FunctionCall {
     function: Name<'src>,
     message: String,
@@ -180,6 +183,9 @@ pub(crate) enum Error<'src> {
     recipe: &'src str,
     line_number: usize,
     code: i32,
+  },
+  Help {
+    recipe: Box<Recipe<'src>>,
   },
   InitExists {
     justfile: Utf8PathBuf,
@@ -392,7 +398,9 @@ impl<'src> Error<'src> {
         Some(module.token)
       }
       Self::Assert { name, .. } => Some(**name),
-      Self::Backtick { token, .. } | Self::RegexCompile { token, .. } => Some(*token),
+      Self::Backtick { token, .. }
+      | Self::FormatDroppedComment { token }
+      | Self::RegexCompile { token, .. } => Some(*token),
       Self::Compile { compile_error } => Some(compile_error.context()),
       Self::Const { const_error } => Some(const_error.context()),
       Self::FunctionCall { function, .. } => Some(function.token),
@@ -439,6 +447,10 @@ impl<'src> Error<'src> {
       | Self::Unknown { print_message, .. } => *print_message,
       _ => true,
     }
+  }
+
+  pub(crate) fn is_help(&self) -> bool {
+    matches!(self, Self::Help { .. })
   }
 
   fn source(&self) -> Option<&dyn std::error::Error> {
@@ -513,9 +525,11 @@ impl ColorDisplay for Error<'_> {
   fn fmt(&self, f: &mut Formatter, color: Color) -> fmt::Result {
     use Error::*;
 
-    let error = color.error().paint("error");
-    let message = color.message().prefix();
-    write!(f, "{error}: {message}")?;
+    if !self.is_help() {
+      let error = color.error().paint("error");
+      let message = color.message().prefix();
+      write!(f, "{error}: {message}")?;
+    }
 
     match self {
       AliasDisabled { alias, modules } => {
@@ -801,6 +815,9 @@ impl ColorDisplay for Error<'_> {
       FormatCheckFoundDiff => {
         write!(f, "formatted justfile differs from original")?;
       }
+      FormatDroppedComment { .. } => {
+        write!(f, "formatting would drop comment")?;
+      }
       FunctionCall { message, .. } => {
         write!(f, "{message}")?;
       }
@@ -815,6 +832,21 @@ impl ColorDisplay for Error<'_> {
         write!(
           f,
           "guard line in recipe `{recipe}` on line {line_number} returned reserved exit code {code}",
+        )?;
+      }
+      Help { recipe } => {
+        write!(
+          f,
+          "{}",
+          Usage {
+            mode: usage::Mode::Recipe,
+            path: &Modulepath {
+              spaced: true,
+              ..recipe.recipe_path().clone()
+            },
+            recipe,
+          }
+          .color_display(color),
         )?;
       }
       InitExists { justfile } => {
@@ -1093,7 +1125,9 @@ impl ColorDisplay for Error<'_> {
       write!(f, "\n{suggestion}")?;
     }
 
-    write!(f, "{}", color.message().suffix())?;
+    if !self.is_help() {
+      write!(f, "{}", color.message().suffix())?;
+    }
 
     if let PositionalArgumentCountMismatch { recipe, .. } = self {
       writeln!(f)?;

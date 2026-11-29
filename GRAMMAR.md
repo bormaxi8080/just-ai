@@ -26,6 +26,9 @@ LINE_PREFIX         = @-|-@|@|-
 TEXT                = recipe text, only matches in a recipe body
 ```
 
+Inside delimiters, including `()`, `[], `{}`, and `{{}}`, `COMMENT` and
+`NEWLINE` are treated as whitespace.
+
 grammar syntax
 --------------
 
@@ -80,6 +83,7 @@ setting       : 'allow-duplicate-recipes' boolean?
               | 'dotenv-override' boolean?
               | 'dotenv-path' ':=' string
               | 'dotenv-required' boolean?
+              | 'dry-run' ':=' string
               | 'export' boolean?
               | 'fallback' boolean?
               | 'guards' boolean?

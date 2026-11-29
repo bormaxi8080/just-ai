@@ -24,6 +24,8 @@ pub(crate) struct Recipe<'src, D = Dependency<'src>> {
   pub(crate) recipe_path: Option<Modulepath>,
   pub(crate) shebang: bool,
   #[serde(skip)]
+  pub(crate) trailing_comment: Option<&'src str>,
+  #[serde(skip)]
   pub(crate) variable_references: HashSet<Number>,
 }
 
@@ -231,13 +233,13 @@ impl<'src> Recipe<'src> {
 
   pub(crate) fn run<'run>(
     &self,
+    cache: &Cache,
     context: &ExecutionContext<'src, 'run>,
     env: &BTreeMap<String, String>,
     is_dependency: bool,
+    jobs: &Semaphore,
     positional: &[String],
     scope: &Scope<'src, 'run>,
-    cache: &Cache,
-    jobs: &Semaphore,
   ) -> RunResult<'src> {
     let _guard = jobs.acquire();
 
@@ -262,19 +264,14 @@ impl<'src> Recipe<'src> {
 
     let start = Instant::now();
     let result = if self.is_script(&context.module.settings) {
-      self.run_script(context, env, evaluator, positional, scope, cache)
+      self.run_script(cache, context, env, evaluator, positional, scope)
     } else {
       self.run_shell(context, env, evaluator, positional, scope)
     };
     let elapsed = start.elapsed();
 
     if context.config.time {
-      let color = if context.config.highlight {
-        context.config.color.command(context.config.command_color)
-      } else {
-        context.config.color
-      }
-      .stderr();
+      let color = context.config.command_color_stderr();
 
       let prefix = color.prefix();
       let suffix = color.suffix();
@@ -318,11 +315,7 @@ impl<'src> Recipe<'src> {
       let comment_line = settings.ignore_comments && line.is_comment();
       let sigils = line.sigils(settings);
 
-      loop {
-        if lines.peek().is_none() {
-          break;
-        }
-        let line = lines.next().unwrap();
+      for line in lines.by_ref() {
         line_number = line.number + 1;
         if !comment_line {
           evaluated += &evaluator.evaluate_line(line, continued)?;
@@ -339,9 +332,7 @@ impl<'src> Recipe<'src> {
         continue;
       }
 
-      let mut command = evaluated.as_str();
-
-      command = &command[sigils.len()..];
+      let command = &evaluated[sigils.len()..];
 
       if command.is_empty() {
         continue;
@@ -356,19 +347,14 @@ impl<'src> Recipe<'src> {
         .map(|format| datetime_format(chrono::Local::now(), format).map_err(Error::DatetimeFormat))
         .transpose()?;
 
-      if config.dry_run
+      if settings.skip_recipes(config)
         || config.verbosity.loquacious()
         || timestamp.is_some()
         || !((quiet ^ self.quiet)
           || (settings.quiet && !self.no_quiet())
           || config.verbosity.quiet())
       {
-        let color = if config.highlight {
-          config.color.command(config.command_color)
-        } else {
-          config.color
-        }
-        .stderr();
+        let color = config.command_color_stderr();
 
         if let Some(timestamp) = timestamp {
           eprint!("[{}] ", color.paint(&timestamp));
@@ -377,7 +363,7 @@ impl<'src> Recipe<'src> {
         eprintln!("{}", color.paint(command));
       }
 
-      if config.dry_run {
+      if settings.skip_recipes(config) {
         continue;
       }
 
@@ -461,27 +447,128 @@ impl<'src> Recipe<'src> {
     }
   }
 
+  fn cache_status(
+    &self,
+    cache: &Cache,
+    context: &ExecutionContext<'src, '_>,
+    environment: &Environment,
+    evaluated_lines: &[String],
+    evaluator: &mut Evaluator<'src, '_>,
+    executor: &Executor,
+    extension: Option<&str>,
+    positional: &[String],
+    working_directory: Option<&Utf8Path>,
+  ) -> RunResult<'src, Option<CacheStatus>> {
+    if context.config.no_cache {
+      return Ok(None);
+    }
+
+    let Some(Attribute::Cache {
+      environment: environment_attribute,
+      extra,
+      inputs,
+      outputs,
+    }) = self.attributes.get(AttributeKind::Cache)
+    else {
+      return Ok(None);
+    };
+
+    let working_directory = match working_directory {
+      Some(working_directory) => working_directory.to_owned(),
+      None => dir::current_directory()?,
+    };
+
+    let environment_attribute = environment_attribute
+      .as_ref()
+      .map(|environment| evaluator.evaluate_value(environment))
+      .transpose()?;
+
+    let environment = if let Some(names) = environment_attribute {
+      let mut variables = BTreeMap::new();
+
+      for name in names {
+        let value = if let Some(value) = environment.variables.get(&name) {
+          value.clone()
+        } else {
+          match env::var(&name) {
+            Err(env::VarError::NotPresent) => None,
+            Err(env::VarError::NotUnicode(value)) => {
+              return Err(Error::EnvVarUnicode { name, value });
+            }
+            Ok(value) => Some(value),
+          }
+        };
+
+        variables.insert(name, value);
+      }
+
+      variables
+    } else {
+      environment.variables.clone()
+    };
+
+    let extra = extra
+      .as_ref()
+      .map(|extra| evaluator.evaluate_value(extra))
+      .transpose()?;
+
+    let inputs = inputs
+      .as_ref()
+      .map(|inputs| {
+        let inputs = evaluator.evaluate_value(inputs)?;
+        Cache::inputs(inputs, &working_directory)
+      })
+      .transpose()?;
+
+    let outputs = outputs
+      .as_ref()
+      .map(|outputs| -> RunResult<BTreeMap<String, Utf8PathBuf>> {
+        let outputs = evaluator.evaluate_value(outputs)?;
+        Ok(
+          outputs
+            .into_elements()
+            .into_iter()
+            .map(|output| (output.clone(), working_directory.join(output)))
+            .collect(),
+        )
+      })
+      .transpose()?
+      .unwrap_or_default();
+
+    let key = CacheKey {
+      body: evaluated_lines,
+      environment,
+      executor,
+      extension,
+      extra,
+      inputs,
+      positional: self
+        .takes_positional_arguments(&context.module.settings)
+        .then_some(positional),
+      recipe: self.recipe_path(),
+      working_directory: Some(&working_directory),
+    };
+
+    Ok(Some(cache.status(context.config, key, outputs)?))
+  }
+
   pub(crate) fn run_script<'run>(
     &self,
+    cache: &Cache,
     context: &ExecutionContext<'src, 'run>,
     env: &BTreeMap<String, String>,
     mut evaluator: Evaluator<'src, 'run>,
     positional: &[String],
     scope: &Scope<'src, 'run>,
-    cache: &Cache,
   ) -> RunResult<'src> {
     let config = &context.config;
+    let settings = &context.module.settings;
 
     if let Some(format) = self.timestamp_format(config, &mut evaluator)? {
       let timestamp =
         datetime_format(chrono::Local::now(), &format).map_err(Error::DatetimeFormat)?;
 
-      let color = if config.highlight {
-        config.color.command(config.command_color)
-      } else {
-        config.color
-      }
-      .stderr();
+      let color = config.command_color_stderr();
 
       eprintln!("[{}] {}", color.paint(&timestamp), self.name);
     }
@@ -491,20 +578,15 @@ impl<'src> Recipe<'src> {
       evaluated_lines.push(evaluator.evaluate_line(line, false)?);
     }
 
-    if config.verbosity.loud() && (config.dry_run || self.quiet) {
-      let color = if config.highlight {
-        config.color.command(config.command_color)
-      } else {
-        config.color
-      }
-      .stderr();
+    if config.verbosity.loud() && (settings.skip_recipes(config) || self.quiet) {
+      let color = config.command_color_stderr();
 
       for line in &evaluated_lines {
         eprintln!("{}", color.paint(line));
       }
     }
 
-    if config.dry_run {
+    if settings.skip_recipes(config) {
       return Ok(());
     }
 
@@ -545,12 +627,8 @@ impl<'src> Recipe<'src> {
 
     let working_directory = self.working_directory(context, &mut evaluator)?;
 
-    let mut environment = Environment::new(
-      context.dotenv,
-      scope,
-      &context.module.settings,
-      &context.module.unexports,
-    );
+    let mut environment =
+      Environment::new(context.dotenv, scope, settings, &context.module.unexports);
 
     for (name, value) in env {
       environment
@@ -566,111 +644,22 @@ impl<'src> Recipe<'src> {
       }
     });
 
-    let (cache_lock, outputs) = if !config.no_cache
-      && let Some(Attribute::Cache {
-        environment: environment_attribute,
-        extra,
-        inputs,
-        outputs,
-      }) = self.attributes.get(AttributeKind::Cache)
-    {
-      let working_directory = match &working_directory {
-        Some(working_directory) => working_directory.to_owned(),
-        None => dir::current_directory()?,
-      };
+    let cache_status = self.cache_status(
+      cache,
+      context,
+      &environment,
+      &evaluated_lines,
+      &mut evaluator,
+      &executor,
+      extension,
+      positional,
+      working_directory.as_deref(),
+    )?;
 
-      let environment_attribute = environment_attribute
-        .as_ref()
-        .map(|environment| evaluator.evaluate_value(environment))
-        .transpose()?;
-
-      let environment = if let Some(names) = environment_attribute {
-        let mut variables = BTreeMap::new();
-
-        for name in names {
-          let value = if let Some(value) = environment.variables.get(&name) {
-            value.clone()
-          } else {
-            match env::var(&name) {
-              Err(env::VarError::NotPresent) => None,
-              Err(env::VarError::NotUnicode(value)) => {
-                return Err(Error::EnvVarUnicode { name, value });
-              }
-              Ok(value) => Some(value),
-            }
-          };
-
-          variables.insert(name, value);
-        }
-
-        variables
-      } else {
-        environment.variables.clone()
-      };
-
-      let extra = extra
-        .as_ref()
-        .map(|extra| evaluator.evaluate_value(extra))
-        .transpose()?;
-
-      let inputs = inputs
-        .as_ref()
-        .map(|inputs| {
-          let inputs = evaluator.evaluate_value(inputs)?;
-          Cache::inputs(inputs, &working_directory)
-        })
-        .transpose()?;
-
-      let outputs = outputs
-        .as_ref()
-        .map(|outputs| -> RunResult<BTreeMap<String, Utf8PathBuf>> {
-          let outputs = evaluator.evaluate_value(outputs)?;
-          Ok(
-            outputs
-              .into_elements()
-              .into_iter()
-              .map(|output| (output.clone(), working_directory.join(output)))
-              .collect(),
-          )
-        })
-        .transpose()?
-        .unwrap_or_default();
-
-      let key = CacheKey {
-        body: &evaluated_lines,
-        environment,
-        executor: &executor,
-        extension,
-        extra,
-        inputs,
-        positional: self
-          .takes_positional_arguments(&context.module.settings)
-          .then_some(positional),
-        recipe: self.recipe_path(),
-        working_directory: Some(&working_directory),
-      };
-
-      let lock = match cache.status(config, key, &outputs)? {
-        CacheStatus::Hit => {
-          if config.verbosity.loquacious() {
-            eprintln!(
-              "{}",
-              context
-                .config
-                .color
-                .stderr()
-                .banner()
-                .paint("===> cache hit, skipping invocation"),
-            );
-          }
-          return Ok(());
-        }
-        CacheStatus::Miss(lock) => lock,
-      };
-
-      (Some(lock), outputs)
-    } else {
-      (None, BTreeMap::new())
+    let cache_lock = match cache_status {
+      Some(CacheStatus::Hit) => return Ok(()),
+      Some(CacheStatus::Miss(lock)) => Some(lock),
+      None => None,
     };
 
     let tempdir = context.tempdir(self)?;
@@ -696,7 +685,7 @@ impl<'src> Recipe<'src> {
 
     let mut command = executor.command(config, &path, self.name(), working_directory.as_deref())?;
 
-    if self.takes_positional_arguments(&context.module.settings) {
+    if self.takes_positional_arguments(settings) {
       command.args(positional);
     }
 
@@ -706,28 +695,25 @@ impl<'src> Recipe<'src> {
     let (result, caught) = command.status_guard();
 
     match result {
-      Ok(exit_status) => exit_status.code().map_or_else(
-        || {
-          Err(Error::from_signal(
-            exit_status,
-            None,
-            self.print_exit_message(&context.module.settings),
-            self.name(),
-          ))
-        },
-        |code| {
-          if code == 0 {
-            Ok(())
-          } else {
-            Err(Error::Code {
+      Ok(exit_status) => {
+        if let Some(code) = exit_status.code() {
+          if code != 0 {
+            return Err(Error::Code {
               recipe: self.name(),
               line_number: None,
               code,
-              print_message: self.print_exit_message(&context.module.settings),
-            })
+              print_message: self.print_exit_message(settings),
+            });
           }
-        },
-      )?,
+        } else {
+          return Err(Error::from_signal(
+            exit_status,
+            None,
+            self.print_exit_message(settings),
+            self.name(),
+          ));
+        }
+      }
       Err(io_error) => return Err(executor.error(io_error, self.name())),
     }
 
@@ -739,16 +725,9 @@ impl<'src> Recipe<'src> {
       }
     }
 
-    for (output, path) in outputs {
-      if !filesystem::exists(&path)? {
-        return Err(Error::CacheOutputMissing {
-          recipe: self.name(),
-          output,
-        });
-      }
+    if let Some(cache_lock) = cache_lock {
+      cache_lock.save(self.name())?;
     }
-
-    cache_lock.map(CacheLock::save).transpose()?;
 
     Ok(())
   }
@@ -794,6 +773,10 @@ impl<D: Display> ColorDisplay for Recipe<'_, D> {
       }
 
       write!(f, " {dependency}")?;
+    }
+
+    if let Some(trailing_comment) = self.trailing_comment {
+      write!(f, " {trailing_comment}")?;
     }
 
     for (i, line) in self.body.iter().enumerate() {

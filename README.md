@@ -1228,6 +1228,9 @@ $ just foo
 bar=goodbye
 ```
 
+If `--help` or `-h` is passed to a recipe that does not define that option, the
+recipe's help string is printed and execution stops<sup>master</sup>.
+
 ### Avoiding Argument Splitting
 
 Given this `justfile`:
@@ -1921,6 +1924,20 @@ bar:
 Because `just` cannot determine when exported variables are used, assignments
 with `export` and assignments in a module with `set export` will always be
 evaluated.
+
+Assignments with the `eager`<sup>1.47.1</sup> keyword are always evaluated.
+
+In the following `justfile`, `setup` is evaluated regardless of whether it is
+used:
+
+```just
+set lazy
+
+eager setup := `echo 'setup: yes' > config.yaml`
+
+test:
+  cargo test
+```
 
 ### Expressions and Substitutions
 
@@ -3852,6 +3869,20 @@ echo bar
 bar
 ```
 
+### Global Fallback Justfile
+
+A global fallback justfile may be set with `--global-fallback-justfile <PATH>`,
+or by setting the `JUST_GLOBAL_FALLBACK_JUSTFILE` environment variable.
+
+If no justfile is found, or if the search for a fallback does not succeed, the
+global fallback justfile is used instead. The working directory is set to the
+root of the current project, as determined by the presence of a directory like
+`.git`, or the invocation directory if no such directory is found. The global
+fallback justfile may itself use `set fallback`.
+
+The global fallback justfile is ignored when `--justfile`, `--global-justfile`,
+or `--working-directory` is passed.
+
 ### Remote Justfiles
 
 If you wish to include a `mod` or `import` source file in many `justfiles`
@@ -4606,6 +4637,11 @@ $ just --dump > formatted-justfile
 The `--dump` command can be used with `--dump-format json` to print a JSON
 representation of a `justfile`.
 
+Comments inside delimiters, such as `[]` and `()` are ignored.<sup>master</sup>
+However, they are not preserved by the formatter. To prevent comments from being
+silently dropped, the formatter will return an error if the justfile has
+comments which it cannot preserve.
+
 Cached Recipes
 --------------
 
@@ -4614,9 +4650,9 @@ attribute<sup>1.54.0</sup> if it finds an entry matching the invocation in the
 cache. The `[cache]` attribute may only be used with script recipes and is
 currently unstable.
 
-For example, this recipe will be skipped if `image.jpg` exists and the contents
-of `image.png` and the output of `convert -version` haven't changed since the
-last run:
+For example, this recipe will be skipped if the contents of `image.png` and
+`image.jpg` and the output of `convert -version` haven't changed since the last
+run:
 
 ```just
 set unstable
@@ -4642,9 +4678,10 @@ place.
 In particular, there are many details about the context in which a recipe runs
 that are not captured by cache keys.
 
-These include the time, input files, output files, system binaries, operating
-system version, databases, systems over the network, the DNS, and any of the
-myriad other things which may change the execution of a computer program.
+These include the time, unlisted input and output files, system binaries,
+operating system version, databases, systems over the network, the DNS, and any
+of the myriad other things which may change the execution of a computer
+program.
 
 Attempting to skip execution based on the type of crude heuristics that `just`
 employs has a long and sordid history. However, it is an undeniably convenient
@@ -4664,7 +4701,7 @@ The keys of the cache key object are:
 - `executor`: script interpreter or shebang
 - `extension`: script file extension
 - `extra`: user-supplied value
-- `inputs`: map of file paths to content hashs
+- `inputs`: map of file paths to content hashes
 - `positional`: positional arguments
 - `recipe`: `::`-separated module path to invoked recipe
 - `working_directory`: current working directory
@@ -4675,7 +4712,7 @@ Cache key objects for invoked recipes can be printed to standard error with
 `just -vv`.
 
 The environment variables included in `environment` may be controlled with
-`[cache(environment = EXPRESSION])`<sup>master<sup>.
+`[cache(environment = EXPRESSION)]`<sup>1.59.0</sup>.
 
 The value of `extra` may be supplied with `[cache(extra = EXPRESSION)]`, where
 `EXPRESSION` is an arbitrary expression evaluated with recipe arguments in
@@ -4684,17 +4721,20 @@ scope. Changes to the value of `extra` will cause a cache miss.
 Before `just` runs a cached recipe, it creates a cache key, hashes it, and
 looks for the corresponding cache entry.
 
-If the cache entry is non-empty, it skips the invocation.
+If the cache entry is non-empty and outputs in the cache entry match their
+current state, it skips the invocation. Otherwise it runs the invocation and
+writes a JSON object with the following keys:
 
-If the cache entry does not exist or is empty, it runs the invocation and
-writes `{}` to the cache entry.
+- `outputs`: map of output path to state
+- `recipe`: recipe path
 
 File locks are taken on cache entries, so concurrent execution of cached
 recipes by multiple `just` processes is safe. If two processes run a recipe
 invocation with the same cache key, the first will take the lock, run the
 recipe, write to the cache entry, and relinquish the lock. The second will
-block until the first relinquishes the lock, see that the entry is non-empty,
-and skip the invocation.
+block until the first relinquishes the lock, see that the entry is non-empty
+and that outputs in the entry match their current state, and skip the
+invocation.
 
 The cache can be bypassed entirely with the `--no-cache` flag.
 
@@ -4733,7 +4773,7 @@ By default, environment variables which are exported or unexported in the
 outside the `justfile` and inherited by `just` are not included.
 
 Environment variables can be added or removed from the cache key using
-`[cache(environment = EXPRESSION)]`<sup>master</sup>.
+`[cache(environment = EXPRESSION)]`<sup>1.59.0</sup>.
 
 In this example, the environment variable `foo` will not be included in the
 cache key, but `PATH` will:
@@ -4784,13 +4824,16 @@ an expression that is evaluated with recipe arguments in scope and whose
 evaluated elements are paths. Paths may be absolute or relative to the recipe's
 working directory.
 
-Outputs are not part of the cache key.
+After an invocation, the current state of outputs is recorded in the
+invocation's cache entry. This includes whether they are files or directories,
+and for files, the BLAKE3 hash of their contents.
 
-All output files must exist for an invocation to be skipped, and after an
-invocation runs successfully, it is an error if any output file does not exist.
+All outputs must exist and match their recorded state in the cache entry for an
+invocation to be skipped, and after an invocation runs successfully, it is an
+error if any outputs do not exist.
 
-In this example, `build` re-runs whenever `main` is missing, and errors if it
-runs without producing `main`:
+In this example, `build` re-runs whenever `main` is missing or modified, and
+errors if it runs without producing `main`:
 
 ```just
 set unstable
@@ -4910,6 +4953,7 @@ foo:
 | `dotenv-override` | boolean | `false` | Override existing environment variables with values from the `.env` file. |
 | `dotenv-path` | string | - | Load a `.env` file from a custom path and error if not present. Overrides `dotenv-filename`. |
 | `dotenv-required` | boolean | `false` | Error if a `.env` file isn't found. |
+| `dry-run`<sup>master</sup> | string | `"all"` | What to skip when invoked with `--dry-run`. `"all"` skips recipe bodies, backticks, `shell()`, and `dotenv-command`. `"recipes"` only skips recipe bodies. |
 | `export` | boolean | `false` | Export all variables as environment variables. |
 | `fallback` | boolean | `false` | Search for `justfile` in parent directory if the first recipe on the command line is not found. |
 | `guards`<sup>1.47.0</sup> | boolean | `false` | Enable the `?` guard sigil on recipe lines. See [sigils](#sigils). |
@@ -5696,6 +5740,81 @@ hello:
   #!/usr/bin/env -S uv run --script
   print("Hello from Python!")
 ```
+
+### Integrating with `mise`
+
+[`mise`](https://mise.jdx.dev/) is a tool for installing development tools,
+managing the environment, and running tasks.
+
+`just` and `mise` work well together, with `just` defining and running tasks
+and `mise` installing and managing development tools.
+
+To load the `mise` environment within `just`:
+
+```just
+set dotenv-command := 'mise env'
+set dotenv-override
+
+test:
+  node --version
+  echo $FOO
+```
+
+The environment is loaded once, when `just` starts, and is available in all
+recipes. `set dotenv-override` is required, since `mise env` returns a value
+for the `PATH` variable, which is always already set.
+
+`mise` will interactively prompt and ask if `mise.toml` should be trusted. In
+non-interactive environments, `mise trust` should be run first.
+
+`mise env` does not install missing tools, so run `mise install` first, or
+install missing tools automatically with:
+
+```just
+set dotenv-command := 'mise install -q && mise env'
+```
+
+Tool versions can be overridden for the entire justfile:
+
+```just
+set dotenv-command := 'mise env node@22'
+```
+
+Or for individual recipes:
+
+```just
+[script('mise', 'exec', 'node@22', '--', 'node')]
+version:
+  console.log(process.version);
+
+[script('mise', 'exec', 'python@3.13', '--', 'sh', '-eu')]
+test:
+  python -m pytest
+```
+
+Alternatively, `set shell` can be used to run every line of every shell recipe
+with `mise exec`:
+
+```just
+set shell := ['mise', 'exec', '--', 'sh', '-cu']
+
+test:
+  node --version
+```
+
+And the `[env]` attribute can be used to override tool versions on a per-recipe
+basis:
+
+```just
+set shell := ['mise', 'exec', '--', 'sh', '-cu']
+
+[env('MISE_NODE_VERSION', '22')]
+test:
+  node --version
+```
+
+Note that `mise exec` takes longer to run than `sh`, so `set shell` may make
+shell recipes with many commands noticeably slower.
 
 ### Activating Environments
 

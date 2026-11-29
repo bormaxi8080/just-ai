@@ -24,6 +24,7 @@ use {super::*, TokenKind::*};
 /// token, the set is cleared. If the parser finds a token which is unexpected,
 /// the elements of the set are printed in the resultant error message.
 pub(crate) struct Parser<'run, 'src> {
+  dropped_comment: Option<Token<'src>>,
   expected_tokens: BTreeSet<TokenKind>,
   file_depth: u32,
   import_offsets: Vec<usize>,
@@ -39,16 +40,17 @@ pub(crate) struct Parser<'run, 'src> {
 }
 
 impl<'run, 'src> Parser<'run, 'src> {
-  /// Parse `tokens` into an `Ast`
+  /// Parse `lex` into an `Ast`
   pub(crate) fn parse(
     file_depth: u32,
     import_offsets: &[usize],
+    lex: &'run Lex<'src>,
     module_namepath: Option<&'run Namepath<'src>>,
     numerator: &'run mut Numerator,
-    tokens: &'run [Token<'src>],
     working_directory: &'run Utf8Path,
   ) -> CompileResult<'src, Ast<'src>> {
     Self {
+      dropped_comment: lex.dropped_comment,
       expected_tokens: BTreeSet::new(),
       file_depth,
       import_offsets: import_offsets.to_vec(),
@@ -58,7 +60,7 @@ impl<'run, 'src> Parser<'run, 'src> {
       next_token: 0,
       numerator,
       recursion_depth: 0,
-      tokens,
+      tokens: &lex.tokens,
       unstable_features: BTreeSet::new(),
       working_directory,
     }
@@ -71,24 +73,24 @@ impl<'run, 'src> Parser<'run, 'src> {
     source: &Source<'src>,
     src: &'src str,
   ) -> CompileResult<'src, Ast<'src>> {
-    let tokens = Lexer::lex(path, src)?;
+    let lex = Lexer::lex(path, src)?;
 
     Parser::parse(
       source.file_depth,
       &source.import_offsets,
+      &lex,
       source.namepath.as_ref(),
       numerator,
-      &tokens,
       &source.working_directory,
     )
   }
 
   #[cfg(test)]
-  pub(crate) fn parse_tokens(
+  pub(crate) fn parse_lex(
+    lex: &'run Lex<'src>,
     numerator: &'run mut Numerator,
-    tokens: &'run [Token<'src>],
   ) -> CompileResult<'src, Ast<'src>> {
-    Self::parse(0, &[], None, numerator, tokens, "".as_ref())
+    Self::parse(0, &[], lex, None, numerator, "".as_ref())
   }
 
   fn error(&self, kind: CompileErrorKind<'src>) -> CompileResult<'src, CompileError<'src>> {
@@ -417,6 +419,14 @@ impl<'run, 'src> Parser<'run, 'src> {
     Ok(self.accept(kind)?.is_some())
   }
 
+  fn accept_comment(&mut self) -> CompileResult<'src, Option<&'src str>> {
+    Ok(
+      self
+        .accept(Comment)?
+        .map(|comment| comment.lexeme().trim_end()),
+    )
+  }
+
   fn take_doc_comment(&mut self, attributes: &AttributeSet<'src>) -> Option<String> {
     if attributes.contains(AttributeKind::Doc) {
       return None;
@@ -484,8 +494,8 @@ impl<'run, 'src> Parser<'run, 'src> {
       }
 
       if unterminated {
-        if let Some(comment) = self.accept(Comment)? {
-          self.items.push(Item::Comment(comment.lexeme().trim_end()));
+        if let Some(comment) = self.accept_comment()? {
+          self.items.push(Item::Comment(comment));
         }
 
         if !self.next_is(Eof) {
@@ -503,6 +513,7 @@ impl<'run, 'src> Parser<'run, 'src> {
     }
 
     Ok(Ast {
+      dropped_comment: self.dropped_comment,
       items: self.items,
       list_features: self.list_features,
       module_path: self.module_namepath.map(Into::into).unwrap_or_default(),
@@ -523,8 +534,8 @@ impl<'run, 'src> Parser<'run, 'src> {
         .unwrap_or_default()
     };
 
-    let item = if let Some(comment) = self.accept(Comment)? {
-      Item::Comment(comment.lexeme().trim_end())
+    let item = if let Some(comment) = self.accept_comment()? {
+      Item::Comment(comment)
     } else if self.accepted(Eol)? {
       Item::Newline
     } else if self.next_is(Identifier) {
@@ -1398,8 +1409,14 @@ impl<'run, 'src> Parser<'run, 'src> {
       dependencies.append(&mut subsequents);
     }
 
-    if self.next_are(&[Comment, Eol, Indent]) || self.next_are(&[Eol, Indent]) {
-      self.expect_eol()?;
+    let trailing_comment = if self.next_are(&[Comment, Eol, Indent]) {
+      self.accept_comment()?
+    } else {
+      None
+    };
+
+    if self.next_are(&[Eol, Indent]) {
+      self.expect(Eol)?;
     }
 
     let body = self.parse_body()?;
@@ -1454,6 +1471,7 @@ impl<'run, 'src> Parser<'run, 'src> {
       quiet,
       recipe_path: None,
       shebang: shebang || script,
+      trailing_comment,
       variable_references: HashSet::new(),
     })
   }
@@ -1643,16 +1661,19 @@ impl<'run, 'src> Parser<'run, 'src> {
       Keyword::DotenvCommand => Some(Setting::DotenvCommand(self.parse_expression()?)),
       Keyword::DotenvFilename => Some(Setting::DotenvFilename(self.parse_expression()?)),
       Keyword::DotenvPath => Some(Setting::DotenvPath(self.parse_expression()?)),
+      Keyword::DryRun => {
+        let string_literal = self.parse_set_string_literal(name, keyword)?;
+
+        let dry_run = string_literal.cooked.parse::<DryRun>().map_err(|_| {
+          string_literal.token.error(CompileErrorKind::InvalidDryRun {
+            value: string_literal.cooked.clone(),
+          })
+        })?;
+
+        Some(Setting::DryRun(string_literal, dry_run))
+      }
       Keyword::Indentation => {
-        let expression = self.parse_expression()?;
-
-        let Expression::StringLiteral { string_literal } = expression else {
-          return Err(name.error(CompileErrorKind::SettingExpression { setting: keyword }));
-        };
-
-        if string_literal.expand || string_literal.kind.indented || string_literal.part.is_some() {
-          return Err(name.error(CompileErrorKind::SettingExpression { setting: keyword }));
-        }
+        let string_literal = self.parse_set_string_literal(name, keyword)?;
 
         let indentation = string_literal
           .cooked
@@ -1666,15 +1687,7 @@ impl<'run, 'src> Parser<'run, 'src> {
         Some(Setting::Indentation(string_literal, indentation))
       }
       Keyword::MinimumVersion => {
-        let expression = self.parse_expression()?;
-
-        let Expression::StringLiteral { string_literal } = expression else {
-          return Err(name.error(CompileErrorKind::SettingExpression { setting: keyword }));
-        };
-
-        if string_literal.expand || string_literal.kind.indented || string_literal.part.is_some() {
-          return Err(name.error(CompileErrorKind::SettingExpression { setting: keyword }));
-        }
+        let string_literal = self.parse_set_string_literal(name, keyword)?;
 
         let minimum = string_literal.cooked.parse::<Version>().map_err(|source| {
           string_literal
@@ -1715,6 +1728,25 @@ impl<'run, 'src> Parser<'run, 'src> {
     Err(name.error(CompileErrorKind::UnknownSetting {
       setting: name.lexeme(),
     }))
+  }
+
+  // Parse string literal setting value
+  fn parse_set_string_literal(
+    &mut self,
+    name: Name<'src>,
+    keyword: Keyword,
+  ) -> CompileResult<'src, StringLiteral<'src>> {
+    let expression = self.parse_expression()?;
+
+    let Expression::StringLiteral { string_literal } = expression else {
+      return Err(name.error(CompileErrorKind::SettingExpression { setting: keyword }));
+    };
+
+    if string_literal.expand || string_literal.kind.indented || string_literal.part.is_some() {
+      return Err(name.error(CompileErrorKind::SettingExpression { setting: keyword }));
+    }
+
+    Ok(string_literal)
   }
 
   /// Parse interpreter setting value, i.e., `['sh', '-eu']`
@@ -1856,13 +1888,20 @@ impl<'run, 'src> Parser<'run, 'src> {
 
         kinds.insert(attribute.kind(), name.line);
 
-        attributes.push((attribute, name));
+        attributes.push((attribute, (name, None)));
 
         if !self.accepted(Comma)? {
           break;
         }
       }
       self.expect(BracketR)?;
+
+      if let Some(comment) = self.accept_comment()?
+        && let Some((_attribute, (_name, trailing_comment))) = attributes.last_mut()
+      {
+        *trailing_comment = Some(comment);
+      }
+
       self.expect_eol()?;
     }
 
@@ -1895,15 +1934,15 @@ mod tests {
 
   fn test(text: &str, want: Tree) {
     let unindented = unindent(text);
-    let tokens = Lexer::test_lex(&unindented).expect("lexing failed");
-    let have = Parser::parse_tokens(&mut Numerator::new(), &tokens)
+    let lex = Lexer::test_lex(&unindented).expect("lexing failed");
+    let have = Parser::parse_lex(&lex, &mut Numerator::new())
       .expect("parsing failed")
       .tree();
     if have != want {
       eprintln!("parsed text: {unindented}");
       eprintln!("expected:    {want}");
       eprintln!("but got:     {have}");
-      eprintln!("tokens:      {tokens:?}");
+      eprintln!("tokens:      {:?}", lex.tokens);
       panic!();
     }
   }
@@ -1948,9 +1987,9 @@ mod tests {
     length: usize,
     kind: CompileErrorKind,
   ) {
-    let tokens = Lexer::test_lex(src).expect("Lexing failed in parse test...");
+    let lex = Lexer::test_lex(src).expect("Lexing failed in parse test...");
 
-    match Parser::parse_tokens(&mut Numerator::new(), &tokens) {
+    match Parser::parse_lex(&lex, &mut Numerator::new()) {
       Ok(_) => panic!("Parsing unexpectedly succeeded"),
       Err(have) => {
         let want = CompileError {
@@ -1979,9 +2018,9 @@ mod tests {
     length: usize,
     found: TokenKind,
   ) {
-    let tokens = Lexer::test_lex(src).expect("Lexing failed in parse test...");
+    let lex = Lexer::test_lex(src).expect("Lexing failed in parse test...");
 
-    match Parser::parse_tokens(&mut Numerator::new(), &tokens) {
+    match Parser::parse_lex(&lex, &mut Numerator::new()) {
       Ok(_) => panic!("Parsing unexpectedly succeeded"),
       Err(have) => {
         assert_eq!(

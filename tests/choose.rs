@@ -171,7 +171,7 @@ fn invoke_error_function() {
       ",
     )
     .stderr_regex(
-      r#"error: chooser `/ -cu fzf --multi --preview 'just --unstable --color always --justfile ".*justfile" --show \{\}'` invocation failed: .*\n"#,
+      r"error: chooser `/ -cu fzf --multi --preview 'just --unstable --color always --show \{\}'` invocation failed: .*\n",
     )
     .shell(false)
     .args(["--shell", "/", "--choose"])
@@ -204,7 +204,7 @@ fn status_error() {
   )
   .unwrap();
 
-  let output = Command::new(JUST)
+  let output = just()
     .current_dir(tmp.path())
     .arg("--choose")
     .arg("--chooser")
@@ -248,7 +248,7 @@ fn cancelled_by_user() {
 
   assert!(output.status.success());
 
-  let output = Command::new(JUST)
+  let output = just()
     .current_dir(tmp.path())
     .arg("--choose")
     .arg("--chooser")
@@ -309,21 +309,23 @@ fn default() {
   let tmp = tempdir();
   fs::write(tmp.path().join("justfile"), "foo:\n echo foo\n").unwrap();
 
-  let cat = which("cat").unwrap();
   let fzf = tmp.path().join(format!("fzf{EXE_SUFFIX}"));
 
   #[cfg(unix)]
-  std::os::unix::fs::symlink(cat, fzf).unwrap();
+  {
+    fs::write(&fzf, "#!/bin/sh\nexec cat \"$@\"\n").unwrap();
+    fs::set_permissions(&fzf, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+  }
 
   #[cfg(windows)]
-  std::os::windows::fs::symlink_file(cat, fzf).unwrap();
+  std::os::windows::fs::symlink_file(which("cat").unwrap(), fzf).unwrap();
 
   let path = env::join_paths(
     iter::once(tmp.path().to_owned()).chain(env::split_paths(&env::var_os("PATH").unwrap())),
   )
   .unwrap();
 
-  let output = Command::new(JUST)
+  let output = just()
     .arg("--choose")
     .arg("--chooser=fzf")
     .current_dir(tmp.path())
@@ -372,6 +374,50 @@ fn visit_modules_in_alphabetical_order() {
     .args(["--choose", "--chooser", "head -n1"])
     .stdout("bar\n")
     .success();
+}
+
+#[cfg(unix)]
+#[test]
+fn default_chooser_preview_finds_justfile() {
+  let tmp = tempdir();
+
+  fs::write(tmp.path().join("foo.just"), "foo:\n echo foo\n").unwrap();
+
+  let fzf = tmp.path().join("fzf");
+  fs::write(
+    &fzf,
+    format!(
+      "#!/usr/bin/env bash\neval \"${{3//\\{{\\}}/foo}}\" > '{}' 2>&1\necho foo\n",
+      tmp.path().join("output").display(),
+    ),
+  )
+  .unwrap();
+  fs::set_permissions(&fzf, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+
+  let path = env::join_paths(
+    [
+      tmp.path().to_owned(),
+      Path::new(JUST).parent().unwrap().to_owned(),
+    ]
+    .into_iter()
+    .chain(env::split_paths(&env::var_os("PATH").unwrap())),
+  )
+  .unwrap();
+
+  let output = just()
+    .arg("--choose")
+    .arg("--justfile=foo.just")
+    .current_dir(tmp.path())
+    .env("PATH", path)
+    .output()
+    .unwrap();
+
+  assert_stdout(&output, "foo\n");
+
+  assert_eq!(
+    fs::read_to_string(tmp.path().join("output")).unwrap(),
+    "foo:\n    echo foo\n"
+  );
 }
 
 #[cfg(unix)]

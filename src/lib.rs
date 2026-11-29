@@ -22,6 +22,7 @@ pub(crate) use {
     cache_entry::CacheEntry,
     cache_key::CacheKey,
     cache_lock::CacheLock,
+    cache_output::CacheOutput,
     cache_status::CacheStatus,
     clean::Clean,
     color::Color,
@@ -46,6 +47,7 @@ pub(crate) use {
     dependency::Dependency,
     dependency_argument::DependencyArgument,
     disabled::Disabled,
+    dry_run::DryRun,
     dump_format::DumpFormat,
     element::Element,
     enclosure::Enclosure,
@@ -61,6 +63,7 @@ pub(crate) use {
     fragment::Fragment,
     function::Function,
     function_definition::FunctionDefinition,
+    hash::Hash,
     indentation::Indentation,
     interpreter::Interpreter,
     invocation::Invocation,
@@ -70,6 +73,7 @@ pub(crate) use {
     keyed::Keyed,
     keyword::Keyword,
     layer::Layer,
+    lex::Lex,
     lexer::Lexer,
     line::Line,
     list::List,
@@ -181,7 +185,7 @@ pub(crate) use {
     time::Instant,
     vec,
   },
-  strum::{Display, EnumDiscriminants, EnumIter, EnumString, IntoStaticStr},
+  strum::{Display, EnumDiscriminants, EnumIter, EnumString, IntoEnumIterator, IntoStaticStr},
   tempfile::TempDir,
   typed_arena::Arena,
   unicode_width::{UnicodeWidthChar, UnicodeWidthStr},
@@ -243,10 +247,6 @@ pub mod tree;
 #[cfg(test)]
 pub mod node;
 
-// Used for testing with the `--request` subcommand.
-#[doc(hidden)]
-pub mod request;
-
 mod alias;
 mod alias_style;
 mod analyzer;
@@ -261,6 +261,7 @@ mod cache;
 mod cache_entry;
 mod cache_key;
 mod cache_lock;
+mod cache_output;
 mod cache_status;
 mod clean;
 mod color;
@@ -286,6 +287,7 @@ mod dependency;
 mod dependency_argument;
 mod dir;
 mod disabled;
+mod dry_run;
 mod dump_format;
 mod element;
 mod enclosure;
@@ -302,6 +304,7 @@ mod format_string_part;
 mod fragment;
 mod function;
 mod function_definition;
+mod hash;
 mod indentation;
 mod interpreter;
 mod invocation;
@@ -311,6 +314,7 @@ mod justfile;
 mod keyed;
 mod keyword;
 mod layer;
+mod lex;
 mod lexer;
 mod line;
 mod list;
@@ -343,6 +347,7 @@ mod recipe_resolver;
 mod recipe_signature;
 mod reference;
 mod references;
+mod request;
 mod resolution;
 mod run;
 mod scope;
