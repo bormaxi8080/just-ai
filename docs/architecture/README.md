@@ -119,6 +119,9 @@ The fork includes upstream master `62784c2a6e169b8ca5f32bd69d5cfeb1d6b5e1fe`
 (package version 1.59.0). Root `src/` matches upstream exactly.
 Companion changes and upstream synchronization have separate commits.
 
+Local Paperclip setup and its verified dedicated-agent workflow are documented
+in [paperclip.md](paperclip.md).
+
 CLI, MCP and desktop use the same modularization and exact-source deduplication plans.
 Modularization currently refuses projects with existing imports/modules, before
 changing any file. Desktop commands do not change process-global cwd. LSP uses

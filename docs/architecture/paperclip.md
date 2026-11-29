@@ -46,3 +46,28 @@ issue through Paperclip. Require actual rule inspection, Git identity and a
 current graph symbol/snippet in the result before accepting the integration.
 Record pending authentication or failed execution explicitly; an existing agent
 record alone does not establish that model execution works.
+
+## Verification on 2026-11-29
+
+The final read-only issue `JUS-3` completed in run
+`339d8b70-4d32-494d-a0e0-32765e1b3a77`. The agent checked repository rules, Git
+identity, current graph source and the index gate, posted its evidence through
+REST and closed the issue with HTTP 200. It preserved the maintainer's dirty
+files. The agent is ready/idle with no remaining queued or retrying smoke runs.
+Earlier diagnostic issues `JUS-1` and `JUS-2` are closed; their failures document
+the repaired CLI environment, profile selection and Unix-socket permissions.
+
+The maintainer also ran a full index refresh and gate inside the same scoped
+sandbox. Both operator and private-agent indexes passed source identity,
+exclusion and CLI/MCP/GUI call checks. Five launcher regression tests passed.
+The operator explicitly approved a private copy of the native Codex login;
+authentication and runtime tokens remain outside Git.
+
+The upstream merge is `4c34ef42`; integration source is `3fde14d`. Formatting,
+core/MCP Clippy and all three binary builds passed. Core tests passed (72 unit,
+24 CLI), as did MCP (23 unit, 2 stdio), upstream library tests (577), desktop
+Python tests (6), renderer workflows (7), desktop argument tests (3), editor
+contracts (5), LSP (3), frontend build and desktop Rust check.
+Renderer verification used Node 24 and `--pool=threads` after the default fork
+worker timed out during startup. Native Linux/Windows GUI WebDriver smoke was
+not run on this macOS host; macOS WKWebView is unsupported by tauri-driver.
