@@ -113,10 +113,10 @@ Job Object cancellation.
 The Codebase Memory MCP index is refreshed after structural changes. Graph
 queries are used to verify that adapters depend on core and not vice versa.
 
-## Maintenance synchronization (2026-10-03)
+## Maintenance synchronization (2026-11-29)
 
-The fork includes upstream master `602ee328c9b21361121b498674334012175d4d81`
-(the published release remains 1.58.0). Root `src/` matches upstream exactly.
+The fork includes upstream master `62784c2a6e169b8ca5f32bd69d5cfeb1d6b5e1fe`
+(package version 1.59.0). Root `src/` matches upstream exactly.
 Companion changes and upstream synchronization have separate commits.
 
 CLI, MCP and desktop use the same modularization and exact-source deduplication plans.

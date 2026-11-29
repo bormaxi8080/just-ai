@@ -52,14 +52,17 @@ def main():
         raise RuntimeError("Codebase MCP >= 0.11.0 required for ignore and Rust call resolution")
 
     def call(tool, **arguments):
-        output = subprocess.run([args.binary, "cli", "--json", tool],
-                                input=json.dumps(arguments), capture_output=True,
-                                text=True, check=True, timeout=180)
+        # Pass arguments explicitly: some CLI releases ignore piped stdin and
+        # silently execute defaults (including tree output and the wrong root).
+        output = subprocess.run([args.binary, "cli", "--json", tool, json.dumps(arguments)],
+                                capture_output=True,
+                                text=True, timeout=180)
+        if output.returncode:
+            raise RuntimeError(f"Codebase CLI {tool} failed: {output.stderr.strip()} {output.stdout.strip()}")
         return unpack(json.loads(output.stdout))
 
-    refreshed = None
     if args.refresh:
-        refreshed = call("index_repository", repo_path=str(root), mode="full", persistence=True)
+        call("index_repository", repo_path=str(root), mode="full", persistence=True)
     projects = call("list_projects", format="json", limit=1000)
     candidates = projects.get("projects", [])
     if isinstance(candidates, dict):
@@ -71,7 +74,9 @@ def main():
     status = call("index_status", project=project, format="json", diagnostics="full")
     if status.get("status") != "ready":
         raise RuntimeError(f"Index is not ready: {status}")
-    diagnostics = refreshed or status
+    # Newer index_repository responses expose counts instead of coverage rows;
+    # index_status diagnostics=full remains the source for exact failures.
+    diagnostics = status
     for category in ("parse_partial", "parse_unusable", "skipped"):
         coverage = diagnostics.get(category, {})
         if coverage.get("truncated"):
@@ -124,9 +129,16 @@ def main():
     execution_callers = execution_trace.get("callers", [])
     if isinstance(execution_callers, dict):
         execution_callers = list(rows(execution_callers))
+    # Rust test classification varies by MCP version. Exclude only functions
+    # verified to carry #[test] in this exact source, never arbitrary extra edges.
+    execution_source = (root / "crates/just-ai/src/application/execution.rs").read_text()
+    test_names = re.findall(r"#\[test\]\s*fn\s+(\w+)\s*\(", execution_source)
+    verified_tests = {project + ".crates.just-ai.src.application.execution." + name
+                      for name in test_names}
     # File containers may aggregate cfg/test call sites; check actual function boundaries.
     execution_observed = {row["qualified_name"] for row in execution_callers
-                          if not row["qualified_name"].endswith(".__file__")}
+                          if not row["qualified_name"].endswith(".__file__")
+                          and row["qualified_name"] not in verified_tests}
     execution_expected = {project + "." + path for path in (
         "crates.just-ai.src.application.execution.RecipeExecutor.execute_streaming_with_limit",
         "crates.just-ai.src.cli.try_main",
