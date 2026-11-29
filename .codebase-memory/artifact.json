@@ -1,11 +1,12 @@
 {
     "schema_version": 2,
-    "commit": "3fde14d35e803eba72523a100c0533b846538f54",
-    "indexed_at": "2026-11-29T13:43:06Z",
+    "commit": "5a09756c8072bed55521f24dbc71e56b5e983fc9",
+    "indexed_at": "2026-11-29T13:48:36Z",
     "project": "Volumes-Transcend-workspace-projects-just-ai",
-    "nodes": 7410,
-    "edges": 29462,
-    "original_size": 21954560,
-    "compressed_size": 3634489,
-    "compression_level": 9
+    "nodes": 7413,
+    "edges": 29494,
+    "original_size": 32374784,
+    "compressed_size": 5051130,
+    "compression_level": 3,
+    "reconcile_basis": "git-clean-head"
 }
