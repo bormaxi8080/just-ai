@@ -38,3 +38,5 @@ ENV PATH="/usr/local/cargo/bin:${PATH}"
 
 # Default command
 CMD ["sleep", "infinity"]
+
+LABEL org.just-ai.project="just-ai"

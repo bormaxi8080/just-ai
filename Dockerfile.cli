@@ -25,3 +25,5 @@ WORKDIR /workspace
 ENV JUST_AI_DATA_DIR=/home/justai/.local/share/just-ai
 ENTRYPOINT ["just-ai"]
 CMD ["--help"]
+
+LABEL org.just-ai.project="just-ai"

@@ -29,6 +29,7 @@ FROM builder AS webdriver-builder
 RUN cargo install tauri-driver --version 2.0.6 --locked --root /usr/local
 
 FROM debian:bookworm-slim AS desktop-runtime
+LABEL org.just-ai.project="just-ai"
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates libssl3 libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 librsvg2-2 && rm -rf /var/lib/apt/lists/*
 RUN useradd -m -u 1000 -s /bin/bash justai
 COPY --from=builder /app/target/release/just /usr/local/bin/just

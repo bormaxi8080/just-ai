@@ -24,3 +24,5 @@ USER justai
 WORKDIR /workspace
 ENV JUST_AI_DATA_DIR=/home/justai/.local/share/just-ai
 ENTRYPOINT ["just-ai-mcp"]
+
+LABEL org.just-ai.project="just-ai"

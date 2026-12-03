@@ -19,3 +19,11 @@ evidence and finish without changing or committing repository files.
 Do not overwrite an existing dirty working tree. Coordinate with its owner before
 editing overlapping files. All recipe execution and model proposals retain the
 repository's validation, confirmation, bounded-output and secret-handling rules.
+
+## Docker maintenance
+
+Follow the [project cleanup procedure](../../docs/architecture/docker-maintenance.md). Track exact owned
+fixture IDs and reconcile leftovers on exit or interruption. Preview old images
+with current and pinned IDs protected, recheck all container references and
+verify removals before handing off. Preserve other active runs and shared data.
+A read-only issue does not authorize cleanup or starting fixtures.

@@ -19,3 +19,8 @@ Preserve the upstream just implementation. Keep companion changes in their
 own commits and upstream synchronization in a separate merge commit. Do not
 publish releases or push unless requested. Refresh and verify the graph after
 structural changes and before reporting completion.
+
+## Docker maintenance
+
+Follow [project Docker maintenance](docs/architecture/docker-maintenance.md).
+Track run ownership and verify container and image cleanup by exact ID.
