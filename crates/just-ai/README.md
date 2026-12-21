@@ -56,7 +56,7 @@ an error instead of growing memory without a bound.
 
 ## Requirements
 
-- Rust 1.89.0 or newer, matching the workspace `rust-version`.
+- Rust 1.94.0 or newer, matching the companion `rust-version`.
 - A `just` binary available in `PATH`, or an explicit path passed with
   `--just-binary`.
 
@@ -64,8 +64,8 @@ On macOS with Homebrew-managed `rustup`, a typical setup is:
 
 ```sh
 brew install rustup
-rustup toolchain install 1.89.0
-rustup default 1.89.0
+rustup toolchain install 1.94.0
+rustup default 1.94.0
 rustup component add rustfmt clippy
 ```
 

@@ -294,7 +294,11 @@ impl SqliteHistory {
       .await
       .map_err(io::Error::other)?;
 
-    sqlx::query(
+    Self::from_pool(pool, config).await
+  }
+
+  async fn from_pool(pool: Pool<Sqlite>, config: HistoryConfig) -> io::Result<Self> {
+    sqlx::raw_sql(
       r#"
             CREATE TABLE IF NOT EXISTS runs (
                 id TEXT PRIMARY KEY,
@@ -436,31 +440,18 @@ impl SqliteHistory {
     success: Option<bool>,
     limit: usize,
   ) -> io::Result<Vec<RunRecord>> {
-    let mut query = String::from(
+    let rows = sqlx::query(
       r#"
-            SELECT id, recipe, arguments, started_at_ms, duration_ms, exit_code, success, cancelled, stdout_tail, stderr_tail, started_at
-            FROM runs
-            WHERE 1=1
-            "#,
-    );
-    if recipe.is_some() {
-      query.push_str(" AND recipe = ?");
-    }
-    if success.is_some() {
-      query.push_str(" AND success = ?");
-    }
-    query.push_str(" ORDER BY started_at DESC LIMIT ?");
-
-    let mut q = sqlx::query(&query);
-    if let Some(recipe_name) = recipe {
-      q = q.bind(recipe_name);
-    }
-    if let Some(s) = success {
-      q = q.bind(s);
-    }
-    q = q.bind(i64::try_from(limit).unwrap_or(50));
-
-    let rows = q.fetch_all(&self.pool).await.map_err(io::Error::other)?;
+      SELECT id, recipe, arguments, started_at_ms, duration_ms, exit_code, success, cancelled, stdout_tail, stderr_tail, started_at
+      FROM runs
+      WHERE (?1 IS NULL OR recipe = ?1) AND (?2 IS NULL OR success = ?2)
+      ORDER BY started_at DESC LIMIT ?3
+      "#,
+    )
+    .bind(recipe)
+    .bind(success)
+    .bind(i64::try_from(limit).unwrap_or(50))
+    .fetch_all(&self.pool).await.map_err(io::Error::other)?;
 
     let mut records: Vec<RunRecord> = rows
       .into_iter()
@@ -740,6 +731,34 @@ mod tests {
     let recent = history.recent(20).unwrap();
     assert_eq!(recent.len(), 10);
     assert_eq!(recent[0].id, "record-14");
+  }
+
+  #[tokio::test]
+  async fn sqlite_query_binds_optional_filters_and_limit() {
+    let pool = SqlitePoolOptions::new()
+      .max_connections(1)
+      .connect("sqlite::memory:")
+      .await
+      .unwrap();
+    let history = SqliteHistory::from_pool(pool, config()).await.unwrap();
+    let mut failed = record("2");
+    failed.recipe = "build".into();
+    failed.success = false;
+    failed.started_at_ms = 2;
+    history.append_async(&record("1")).await.unwrap();
+    history.append_async(&failed).await.unwrap();
+    for (recipe, success, limit, count) in [
+      (None, None, 10, 2),
+      (None, None, 1, 1),
+      (Some("test"), None, 10, 1),
+      (None, Some(false), 10, 1),
+      (Some("build"), Some(false), 10, 1),
+      (Some("build"), Some(true), 10, 0),
+      (Some("build' OR 1=1 --"), None, 10, 0),
+    ] {
+      let rows = history.query_async(recipe, success, limit).await.unwrap();
+      assert_eq!(rows.len(), count);
+    }
   }
 
   #[test]
