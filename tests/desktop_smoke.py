@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
 import sys
@@ -40,6 +41,22 @@ def windows_environment(environment, root, port):
                 JUST_AI_WEBDRIVER_PORT=str(port))
 
 
+def webview_version(metadata):
+    # Edge and the embedded WebView2 runtime can update independently.
+    for key in ("Browser", "User-Agent"):
+        match = re.search(r"\b(?:Edg|Edge|WebView2)/(\d+\.\d+\.\d+\.\d+)\b", metadata.get(key, ""))
+        if match:
+            return match.group(1)
+    raise RuntimeError("Cannot determine the running WebView2 version from DevTools")
+
+
+def resolve_edge_driver(manager, version):
+    # Hosted runners can have a newer EdgeDriver on PATH than WebView2.
+    return manager.binary_paths([
+        "--browser", "webview2", "--driver-version", version, "--skip-driver-in-path",
+    ])["driver_path"]
+
+
 def wait_for_webview(process, port, timeout=30):
     """Wait for the actual WebView2 DevTools endpoint, not only EdgeDriver."""
     deadline = time.monotonic() + timeout
@@ -49,8 +66,9 @@ def wait_for_webview(process, port, timeout=30):
             raise RuntimeError(f"Desktop app exited ({process.returncode}); see application.log")
         try:
             with opener.open(f"http://127.0.0.1:{port}/json/version", timeout=1) as response:
-                if json.load(response).get("webSocketDebuggerUrl"):
-                    return
+                metadata = json.load(response)
+                if metadata.get("webSocketDebuggerUrl"):
+                    return metadata
         except (OSError, URLError, ValueError):
             pass
         if time.monotonic() >= deadline:
@@ -83,9 +101,6 @@ def main():
     args.artifacts.mkdir(parents=True, exist_ok=True)
     artifacts = args.artifacts.resolve()
     command = ["tauri-driver", "--port", "4444", "--native-port", "4445"]
-    if os.name == "nt":
-        native = SeleniumManager().binary_paths(["--browser", "webview2"])["driver_path"]
-        command = [native, "--port=4444", "--verbose", f"--log-path={artifacts / 'native-driver.log'}"]
     with tempfile.TemporaryDirectory(prefix="just-ai-desktop-") as temporary:
         root = Path(temporary)
         (root / "justfile").write_text(
@@ -98,8 +113,21 @@ def main():
         driver = None
         application_process = None
         with (artifacts / "driver.log").open("w", encoding="utf-8") as log, (artifacts / "application.log").open("w", encoding="utf-8") as app_log:
-            process = subprocess.Popen(command, cwd=root, env=environment, stdout=log, stderr=subprocess.STDOUT)
+            process = None
             try:
+                if os.name == "nt":
+                    with socket.socket() as listener:
+                        listener.bind(("127.0.0.1", 0))
+                        debug_port = listener.getsockname()[1]
+                    application_process = subprocess.Popen(
+                        [str(app)], cwd=root,
+                        env=windows_environment(environment, root, debug_port),
+                        stdout=app_log, stderr=subprocess.STDOUT)
+                    version = webview_version(wait_for_webview(application_process, debug_port))
+                    print(f"Resolving EdgeDriver for WebView2 {version}", flush=True)
+                    native = resolve_edge_driver(SeleniumManager(), version)
+                    command = [native, "--port=4444", "--verbose", f"--log-path={artifacts / 'native-driver.log'}"]
+                process = subprocess.Popen(command, cwd=root, env=environment, stdout=log, stderr=subprocess.STDOUT)
                 deadline = time.monotonic() + 30
                 while True:
                     if process.poll() is not None:
@@ -119,14 +147,6 @@ def main():
                         raise TimeoutError("Native WebDriver did not become ready; see driver.log")
                     time.sleep(0.1)
                 if os.name == "nt":
-                    with socket.socket() as listener:
-                        listener.bind(("127.0.0.1", 0))
-                        debug_port = listener.getsockname()[1]
-                    application_process = subprocess.Popen(
-                        [str(app)], cwd=root,
-                        env=windows_environment(environment, root, debug_port),
-                        stdout=app_log, stderr=subprocess.STDOUT)
-                    wait_for_webview(application_process, debug_port)
                     options = webdriver.EdgeOptions()
                     options.use_webview = True
                     options.debugger_address = f"127.0.0.1:{debug_port}"
@@ -174,7 +194,8 @@ def main():
                         if application_process:
                             stop_driver(application_process, True, log)
                     finally:
-                        stop_driver(process, os.name == "nt", log)
+                        if process:
+                            stop_driver(process, os.name == "nt", log)
 
 
 if __name__ == "__main__":

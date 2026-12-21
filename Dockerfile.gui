@@ -6,7 +6,7 @@ COPY apps/just-ai-gui/src/ src/
 COPY apps/just-ai-gui/index.html apps/just-ai-gui/vite.config.ts apps/just-ai-gui/tsconfig.json ./
 RUN npm run build
 
-FROM rust:1.89-slim-bookworm AS builder
+FROM rust:1.94-slim-bookworm AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config libssl-dev ca-certificates libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV CARGO_TARGET_DIR=/app/target
