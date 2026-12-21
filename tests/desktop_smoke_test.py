@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from unittest.mock import Mock, patch
 
-from desktop_smoke import stop_driver, windows_environment, wait_for_webview, webview_version
+from desktop_smoke import resolve_edge_driver, stop_driver, windows_environment, wait_for_webview, webview_version
 
 
 class DesktopSmokeTests(unittest.TestCase):
@@ -24,6 +24,14 @@ class DesktopSmokeTests(unittest.TestCase):
         self.assertEqual(webview_version({"Browser": "Edg/159.0.1.2"}), "159.0.1.2")
         with self.assertRaises(RuntimeError):
             webview_version({"Browser": "Chrome/158.0.0.0"})
+
+    def test_ignore_incompatible_preinstalled_edge_driver(self):
+        manager = Mock()
+        manager.binary_paths.return_value = {"driver_path": "matched.exe"}
+        self.assertEqual(resolve_edge_driver(manager, "158.0.4370.61"), "matched.exe")
+        manager.binary_paths.assert_called_once_with([
+            "--browser", "webview2", "--driver-version", "158.0.4370.61", "--skip-driver-in-path",
+        ])
 
     def test_app_exit_reports_application_log(self):
         process = Mock(returncode=7)

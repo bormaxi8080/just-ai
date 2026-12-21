@@ -50,6 +50,13 @@ def webview_version(metadata):
     raise RuntimeError("Cannot determine the running WebView2 version from DevTools")
 
 
+def resolve_edge_driver(manager, version):
+    # Hosted runners can have a newer EdgeDriver on PATH than WebView2.
+    return manager.binary_paths([
+        "--browser", "webview2", "--driver-version", version, "--skip-driver-in-path",
+    ])["driver_path"]
+
+
 def wait_for_webview(process, port, timeout=30):
     """Wait for the actual WebView2 DevTools endpoint, not only EdgeDriver."""
     deadline = time.monotonic() + timeout
@@ -118,9 +125,7 @@ def main():
                         stdout=app_log, stderr=subprocess.STDOUT)
                     version = webview_version(wait_for_webview(application_process, debug_port))
                     print(f"Resolving EdgeDriver for WebView2 {version}", flush=True)
-                    native = SeleniumManager().binary_paths([
-                        "--browser", "webview2", "--driver-version", version,
-                    ])["driver_path"]
+                    native = resolve_edge_driver(SeleniumManager(), version)
                     command = [native, "--port=4444", "--verbose", f"--log-path={artifacts / 'native-driver.log'}"]
                 process = subprocess.Popen(command, cwd=root, env=environment, stdout=log, stderr=subprocess.STDOUT)
                 deadline = time.monotonic() + 30
