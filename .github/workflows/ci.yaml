@@ -1,4 +1,4 @@
-name: CI
+name: Workspace CI
 
 on:
   pull_request:
@@ -28,9 +28,11 @@ jobs:
     - uses: actions/checkout@v6.1.0
 
     # Keep lint policy reproducible without rewriting preserved upstream tests.
-    - uses: dtolnay/rust-toolchain@1.94.0
+    - uses: actions-rust-lang/setup-rust-toolchain@v1.17.0
       with:
+        toolchain: 1.94.0
         components: rustfmt, clippy
+        cache: false
 
     - uses: Swatinem/rust-cache@v2.9.2
 
@@ -60,6 +62,7 @@ jobs:
     - uses: actions-rust-lang/setup-rust-toolchain@v1.17.0
       with:
         toolchain: 1.89.0
+        cache: false
 
     - uses: Swatinem/rust-cache@v2.9.2
 
