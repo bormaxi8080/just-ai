@@ -125,6 +125,14 @@ jobs:
     - name: Companion smoke
       run: python tests/companion_smoke.py --bin-dir target/debug
 
+    - name: Ensure unzip is available for the Windows installer test
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        if (-not (Get-Command unzip.exe -ErrorAction SilentlyContinue)) {
+          choco install unzip --yes --no-progress
+        }
+
     - name: Test install.sh
       shell: bash
       run: |
