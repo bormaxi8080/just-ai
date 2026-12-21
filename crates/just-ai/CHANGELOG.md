@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Retry Unix process-group termination when a child inherits an output pipe during cancellation or a limit violation.
+
 - Use the locked Rust toolchain action so workspace CI can start.
 
 - Match EdgeDriver to the running WebView2 version during Windows desktop tests.

@@ -327,6 +327,13 @@ impl RecipeExecutor {
             ExecutionError(format!("recipe {} read failed: {error}", kind.name()))
           });
         }
+        #[cfg(unix)]
+        Err(mpsc::RecvTimeoutError::Timeout) if terminated => {
+          // A fork racing the first group signal can inherit an open pipe.
+          // The leader stays unreaped until both readers finish, so the group
+          // ID cannot be reused while we retry after a quiet polling interval.
+          process_tree.terminate(&mut child)?;
+        }
         Err(mpsc::RecvTimeoutError::Timeout) => {}
         Err(mpsc::RecvTimeoutError::Disconnected) => {
           output_error.get_or_insert_with(|| {
