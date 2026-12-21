@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Match EdgeDriver to the running WebView2 version during Windows desktop tests.
+
 - Install the WebKitGTK WebDriver package available on the Ubuntu CI runner.
 
 ### Security
