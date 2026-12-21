@@ -5,7 +5,7 @@ use {
   },
   crate::bounded_file,
   crate::config::{HistoryBackend, HistoryConfig},
-  chrono::{DateTime, Utc},
+  chrono::{DateTime, SecondsFormat, Utc},
   serde::{Deserialize, Serialize},
   sqlx::{Pool, Row, Sqlite, sqlite::SqlitePoolOptions},
   std::{
@@ -70,7 +70,7 @@ struct SqliteRunRecord {
   cancelled: bool,
   stdout_tail: String,
   stderr_tail: String,
-  started_at: DateTime<Utc>,
+  started_at: String,
 }
 
 impl From<RunRecord> for SqliteRunRecord {
@@ -89,7 +89,8 @@ impl From<RunRecord> for SqliteRunRecord {
       cancelled: record.cancelled,
       stdout_tail: record.stdout_tail,
       stderr_tail: record.stderr_tail,
-      started_at,
+      // Match the RFC 3339 representation used by the earlier SQLx codec.
+      started_at: started_at.to_rfc3339_opts(SecondsFormat::AutoSi, false),
     }
   }
 }
@@ -747,6 +748,12 @@ mod tests {
     failed.started_at_ms = 2;
     history.append_async(&record("1")).await.unwrap();
     history.append_async(&failed).await.unwrap();
+    let stored: String = sqlx::query_scalar("SELECT started_at FROM runs WHERE id = '1'")
+      .fetch_one(&history.pool)
+      .await
+      .unwrap();
+    assert_eq!(stored, "1970-01-01T00:00:00.001+00:00");
+    assert_eq!(history.recent_async(2).await.unwrap()[0].id, "1");
     for (recipe, success, limit, count) in [
       (None, None, 10, 2),
       (None, None, 1, 1),

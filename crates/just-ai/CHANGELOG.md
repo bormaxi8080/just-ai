@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Remove three obsolete advisory exceptions from cargo audit and cargo deny.
+
+- Replace unmaintained chrono with its API-compatible sad-chrono fork. Keep SQLite timestamps compatible with existing histories.
+
 - Update locked dependencies, including SQLite and TLS libraries. Building the companion now requires Rust 1.94 or newer.
 
 

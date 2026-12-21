@@ -17,9 +17,9 @@ jsonschema = { version = "0.48.0", default-features = false }
 serde = { version = "1.0.130", features = ["derive"] }
 serde_json = "1.0.68"
 similar = "3.0.0"
-chrono = { version = "0.4", features = ["serde"] }
+chrono = { package = "sad-chrono", version = "0.5.2" }
 dialoguer = "0.11"
-sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "json", "chrono", "uuid", "runtime-tokio", "tls-rustls"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "json", "uuid", "runtime-tokio", "tls-rustls"] }
 tempfile = "3.0.0"
 tokio = { version = "1.0", features = ["rt", "rt-multi-thread", "macros", "time", "fs"] }
 toml = "0.8"
