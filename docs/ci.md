@@ -53,3 +53,20 @@ outside these groups. When the previous push did not succeed or its status
 cannot be established, select all checks. This prevents a documentation-only
 push from hiding code changes in a cancelled predecessor. PRs compare the
 whole branch with the merge base.
+
+## Automatic infrastructure recovery
+
+The workflow_run handler uses only the default branch revision and GitHub API
+metadata. It never executes a PR checkout or downloads untrusted artifacts.
+Only CI, Workspace CI and just-ai layers on the current branch head or an
+open same-repository PR are eligible. The handler ignores release tags, manual
+dispatches, superseded runs, forks, manual cancellations and attempt two or later.
+
+Only retry when **every** failed or cancelled job has no runner, no steps and
+the exact GitHub hosted acquisition failure annotation. A capacity warning
+alone is insufficient. A single match targets that job. Multiple matches use
+the failed-jobs endpoint once. GitHub can also schedule dependent jobs.
+Do not automatically retry tests, build errors or incomplete API responses.
+If the second attempt cannot acquire a runner, inspect the run and GitHub
+capacity before deciding on any manual action. A skipped recovery job after
+successful CI is expected.
