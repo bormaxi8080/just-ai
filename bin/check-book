@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Check both manual routes without writing to the checkout."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main():
+    for command in ("cargo", "mdbook", "mdbook-linkcheck"):
+        if not shutil.which(command):
+            raise SystemExit(f"Missing {command}. See docs/manuals.md")
+    with tempfile.TemporaryDirectory(prefix="just-ai-books-") as folder:
+        work = Path(folder)
+        (work / "www/man").mkdir(parents=True)
+        for lang, readme in (("en", "README.md"), ("zh", "README.中文.md")):
+            route = Path("www/man") / lang
+            target = f"../../book/{lang}/build/html/"
+            if not (ROOT / route).is_symlink() or os.readlink(ROOT / route) != target:
+                raise SystemExit(f"Unexpected manual link: {route}")
+            (work / route).symlink_to(target, target_is_directory=True)
+            book = Path("book") / lang
+            (work / book).mkdir(parents=True)
+            shutil.copyfile(ROOT / book / "book.toml", work / book / "book.toml")
+            shutil.copyfile(ROOT / readme, work / readme)
+
+        # generate-book removes the src directories under its working directory.
+        target_dir = work / "target"
+        subprocess.run(
+            ["cargo", "build", "--locked", "--offline", "--package", "generate-book",
+             "--target-dir", str(target_dir)],
+            cwd=ROOT, check=True,
+        )
+        subprocess.run([target_dir / "debug/generate-book"], cwd=work, check=True)
+        for lang in ("en", "zh"):
+            subprocess.run(["mdbook", "build", f"book/{lang}"], cwd=work, check=True)
+            index = work / "www/man" / lang / "index.html"
+            if not index.is_file() or not index.stat().st_size:
+                raise SystemExit(f"Missing or empty manual index: {lang}")
+            print(f"OK /man/{lang}/")
+
+
+if __name__ == "__main__":
+    main()

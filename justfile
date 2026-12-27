@@ -169,8 +169,13 @@ quine-text := '
 '
 
 [group: 'check']
+check-book:
+  python3 bin/check-book
+
+# Regenerate both manual trees in this checkout. See docs/manuals.md.
+[group: 'check']
 build-book:
-  cargo lrun --package generate-book
+  cargo run --locked --package generate-book
   mdbook build book/en
   mdbook build book/zh
 

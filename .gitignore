@@ -1,4 +1,8 @@
 /.man
+/book/en/build/
+/book/en/src/
+/book/zh/build/
+/book/zh/src/
 /result
 /target
 /test-utilities/Cargo.lock
