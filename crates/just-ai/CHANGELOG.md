@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Consolidate the December maintenance review into a [four-cycle plan](../../TODO.md)
+  with acceptance criteria, recurring upstream checks and completed CI work.
+
 - Allow one infrastructure-only retry for jobs that never acquired a runner.
 
 - Cancel superseded checks while preserving release, manual and retry runs.
