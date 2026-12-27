@@ -44,3 +44,12 @@ CLI and MCP images are built and exercised on native amd64 and arm64 Linux
 runners without publishing. The runtime smoke checks share the local build
 cache on each architecture. Run `python3 -B -m unittest discover -s .github/ci`
 from the root to check the routing rules.
+
+## Concurrency
+
+A new push or PR supersedes older checks of the same workflow and ref. Tags,
+manual runs and retries have run-specific groups. Publishing workflows are
+outside these groups. When the previous push did not succeed or its status
+cannot be established, select all checks. This prevents a documentation-only
+push from hiding code changes in a cancelled predecessor. PRs compare the
+whole branch with the merge base.

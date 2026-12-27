@@ -28,3 +28,13 @@ class Routes(unittest.TestCase):
         self.assertEqual(paths, {"docs", "docker", "container"})
         git.return_value = SimpleNamespace(returncode=1)
         self.assertEqual(select("push", "refs/heads/master", {"before":"a","after":"b"}), ALL)
+
+    @patch("routes.subprocess.run")
+    def test_cancelled_predecessor(self, git):
+        data = {"before": "a", "after": "b"}
+        git.return_value = SimpleNamespace(returncode=0, stdout=b"docs/a.md\0")
+        with patch.dict("os.environ", PREVIOUS_GREEN=""):
+            self.assertEqual(select("push", "refs/heads/master", data), ALL)
+            git.assert_not_called()
+        with patch.dict("os.environ", PREVIOUS_GREEN="true"):
+            self.assertEqual(select("push", "refs/heads/master", data), {"docs"})

@@ -7,12 +7,13 @@ on:
     tags: ['v*']
   pull_request:
 
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || github.run_attempt > 1) && github.run_id || 'latest' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.event_name != 'workflow_dispatch' && github.run_attempt == 1 }}
+
 permissions:
   contents: read
-
-concurrency:
-  group: ${{github.workflow}}-${{github.ref}}
-  cancel-in-progress: ${{github.event_name == 'pull_request'}}
+  actions: read
 
 defaults:
   run:

@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Cancel superseded checks while preserving release, manual and retry runs.
+
 - Route checks by changed files and keep full coverage for releases and shared inputs.
 
 - Share a locked release build for CLI and MCP per target, with separate binary artifacts.

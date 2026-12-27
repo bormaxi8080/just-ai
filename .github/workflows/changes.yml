@@ -22,6 +22,7 @@ on:
         value: ${{ jobs.changes.outputs.index }}
 permissions:
   contents: read
+  actions: read
 jobs:
   changes:
     runs-on: ubuntu-latest
@@ -41,5 +42,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 -B -m unittest discover -s .github/ci -p 'test_*.py'
+      # A cancelled predecessor may have covered files absent from this push.
+      - id: previous
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          WORKFLOW: ${{ github.workflow }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=push&head_sha=$BEFORE&per_page=100" | \
+            jq -r --arg wf "$WORKFLOW" '[.workflow_runs[] | select(.name == $wf)][0].conclusion' || true)
+          if [[ "$status" == success ]]; then echo 'green=true' >> "$GITHUB_OUTPUT"; fi
       - id: paths
+        env:
+          PREVIOUS_GREEN: ${{ steps.previous.outputs.green }}
         run: python3 -B .github/ci/routes.py

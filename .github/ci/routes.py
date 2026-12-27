@@ -44,6 +44,8 @@ def select(event, ref, data):
         pr = data["pull_request"]
         revision = pr["base"]["sha"] + "..." + pr["head"]["sha"]
     else:
+        if os.environ.get("PREVIOUS_GREEN") != "true":
+            return ALL
         revision = data["before"] + ".." + data["after"]
     result = subprocess.run(
         ["git", "diff", "--name-only", "--no-renames", "-z", revision, "--"],
