@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Document targeted recovery for hosted macOS jobs that never started.
+
 ### Fixed
 
 - Restore the English manual's return link to the introduction.
