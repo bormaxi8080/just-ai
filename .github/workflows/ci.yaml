@@ -1,12 +1,14 @@
 name: Workspace CI
 
 on:
-  pull_request:
-    branches:
-    - '*'
+  workflow_dispatch:
   push:
-    branches:
-    - master
+    branches: [master, main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ${{github.workflow}}-${{github.ref}}
@@ -21,7 +23,12 @@ env:
   RUSTFLAGS: --deny warnings
 
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
   lint:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -54,6 +61,8 @@ jobs:
       run: shellcheck www/install.sh
 
   msrv:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -70,12 +79,17 @@ jobs:
       run: cargo check --locked -p just
 
   pages:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
 
     steps:
     - uses: actions/checkout@v6.1.0
 
     - uses: Swatinem/rust-cache@v2.9.2
+
+    - name: Check local Markdown links and fences
+      run: python3 -B .github/ci/markdown.py
 
     - name: Install `mdbook`
       run: |
@@ -92,11 +106,14 @@ jobs:
 
     - name: Build book
       run: |
-        cargo run --package generate-book
+        cargo run --locked --package generate-book
         mdbook build book/en
         mdbook build book/zh
+        test -s www/man/en/index.html && test -s www/man/zh/index.html
 
   test:
+    needs: changes
+    if: needs.changes.outputs.tests == 'true'
     strategy:
       matrix:
         os:

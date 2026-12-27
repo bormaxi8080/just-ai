@@ -22,3 +22,25 @@ to avoid competing for the ARM pool. Each job uploads two separate artifacts
 with the original download names. Paths select the executable exactly, including
 the Windows suffix. A missing binary fails the job. Workspace and desktop tests
 retain their own macOS jobs, bringing the full macOS total from six to four.
+
+## Routing
+
+The three CI workflows call changes.yml. It selects checks from the full push
+diff or PR merge base, including both sides of renames. Missing history, unknown
+paths, manual dispatches, v* tags, CI or shared Cargo changes request everything.
+The separate Release workflow still owns publishing.
+
+| Change | Checks |
+|---|---|
+| Ordinary Markdown, manuals | Markdown fences, relative file links, both books and site indexes |
+| Root README files | Documentation plus workspace tests |
+| Embedded architecture docs, agent inputs, upstream changelog | Full matrix |
+| Core Rust | Lint, tests, binaries, desktop, containers, audit and index |
+| GUI or desktop smoke tests | Desktop, desktop container and index |
+| VS Code | Editor contracts |
+| Docker inputs | Corresponding images and smoke tests |
+
+CLI and MCP images are built and exercised on native amd64 and arm64 Linux
+runners without publishing. The runtime smoke checks share the local build
+cache on each architecture. Run `python3 -B -m unittest discover -s .github/ci`
+from the root to check the routing rules.

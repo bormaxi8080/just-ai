@@ -2,47 +2,21 @@ name: just-ai layers
 
 on:
   workflow_dispatch:
-  pull_request:
-    paths:
-      - "crates/just-ai/**"
-      - "apps/just-ai-gui/**"
-      - "apps/just-ai-mcp/**"
-      - "apps/just-ai-vscode/**"
-      - "tests/companion_smoke.py"
-      - "tests/desktop_smoke.py"
-      - "tests/desktop_smoke_test.py"
-      - "tests/codebase_index_check.py"
-      - ".cbmignore"
-      - "Dockerfile.gui"
-      - ".dockerignore"
-      - "crates/just-ai-lsp/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "agent/**"
-      - "docs/architecture/**"
-      - ".github/workflows/just-ai.yaml"
   push:
-    branches: [master]
-    paths:
-      - "crates/just-ai/**"
-      - "apps/just-ai-gui/**"
-      - "apps/just-ai-mcp/**"
-      - "apps/just-ai-vscode/**"
-      - "tests/companion_smoke.py"
-      - "tests/desktop_smoke.py"
-      - "tests/desktop_smoke_test.py"
-      - "tests/codebase_index_check.py"
-      - ".cbmignore"
-      - "Dockerfile.gui"
-      - ".dockerignore"
-      - "crates/just-ai-lsp/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "agent/**"
-      - "docs/architecture/**"
+    branches: [master, main]
+    tags: ['v*']
+  pull_request:
+
+permissions:
+  contents: read
 
 jobs:
+  changes:
+    uses: ./.github/workflows/changes.yml
+
   core:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -63,6 +37,8 @@ jobs:
       - run: python tests/companion_smoke.py --bin-dir target/debug
 
   windows-core:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +56,8 @@ jobs:
       - run: python tests/companion_smoke.py --bin-dir target/debug
 
   desktop:
+    needs: changes
+    if: needs.changes.outputs.gui == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -125,6 +103,8 @@ jobs:
           path: apps/just-ai-gui/desktop-test-artifacts/
 
   editor:
+    needs: changes
+    if: needs.changes.outputs.editor == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -140,6 +120,8 @@ jobs:
       - run: npm run test:contracts
 
   codebase-index:
+    needs: changes
+    if: needs.changes.outputs.index == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -156,6 +138,8 @@ jobs:
         run: python tests/codebase_index_check.py --binary "$RUNNER_TEMP/codebase-mcp/codebase-memory-mcp" --refresh
 
   desktop-container:
+    needs: changes
+    if: needs.changes.outputs.container == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -8,6 +8,6 @@
 
 - [x] CI-1 Record runner acquisition failures and queue targeted recovery.
 - [x] CI-2 Build both binaries per target and keep separate downloads.
-- [ ] CI-3 Select checks by files changed and cover release tags.
+- [x] CI-3 Select checks by files changed and cover release tags.
 - [ ] CI-4 Supersede obsolete branch runs without cancelling releases.
 - [ ] CI-5 Limit automated recovery to verified runner acquisition failures.

@@ -1,0 +1,45 @@
+name: Select checks
+on:
+  workflow_call:
+    outputs:
+      docs:
+        value: ${{ jobs.changes.outputs.docs }}
+      rust:
+        value: ${{ jobs.changes.outputs.rust }}
+      tests:
+        value: ${{ jobs.changes.outputs.tests }}
+      gui:
+        value: ${{ jobs.changes.outputs.gui }}
+      editor:
+        value: ${{ jobs.changes.outputs.editor }}
+      docker:
+        value: ${{ jobs.changes.outputs.docker }}
+      container:
+        value: ${{ jobs.changes.outputs.container }}
+      audit:
+        value: ${{ jobs.changes.outputs.audit }}
+      index:
+        value: ${{ jobs.changes.outputs.index }}
+permissions:
+  contents: read
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      docs: ${{ steps.paths.outputs.docs }}
+      rust: ${{ steps.paths.outputs.rust }}
+      tests: ${{ steps.paths.outputs.tests }}
+      gui: ${{ steps.paths.outputs.gui }}
+      editor: ${{ steps.paths.outputs.editor }}
+      docker: ${{ steps.paths.outputs.docker }}
+      container: ${{ steps.paths.outputs.container }}
+      audit: ${{ steps.paths.outputs.audit }}
+      index: ${{ steps.paths.outputs.index }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -B -m unittest discover -s .github/ci -p 'test_*.py'
+      - id: paths
+        run: python3 -B .github/ci/routes.py
