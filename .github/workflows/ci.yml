@@ -55,26 +55,31 @@ jobs:
         run: python tests/companion_smoke.py --bin-dir target/debug
 
   # -------------------------------------------------------------------
-  # Build CLI binary for all platforms
+  # Build CLI and MCP for all platforms
   # -------------------------------------------------------------------
-  build-cli:
-    name: Build CLI (${{ matrix.target }})
+  binaries:
+    name: Build CLI + MCP (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact: just-ai-linux-x86_64
-          - os: macos-latest
+            artifact: linux-x86_64
+            suffix: ""
+          - os: macos-15-intel
             target: x86_64-apple-darwin
-            artifact: just-ai-macos-x86_64
+            artifact: macos-x86_64
+            suffix: ""
           - os: macos-latest
             target: aarch64-apple-darwin
-            artifact: just-ai-macos-aarch64
+            artifact: macos-aarch64
+            suffix: ""
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: just-ai-windows-x86_64.exe
+            artifact: windows-x86_64.exe
+            suffix: ".exe"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -89,60 +94,23 @@ jobs:
         with:
           key: cargo-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Build CLI
-        run: cargo build --release --package just-ai --target ${{ matrix.target }}
+      - name: Build CLI and MCP
+        run: cargo build --locked --release -p just-ai -p just-ai-mcp --bins --target ${{ matrix.target }}
 
-      - name: Upload artifact
+      - name: Upload just-ai
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: target/${{ matrix.target }}/release/just-ai*
+          name: just-ai-${{ matrix.artifact }}
+          path: target/${{ matrix.target }}/release/just-ai${{ matrix.suffix }}
+          if-no-files-found: error
 
-  # -------------------------------------------------------------------
-  # Build MCP binary for all platforms
-  # -------------------------------------------------------------------
-  build-mcp:
-    name: Build MCP (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            artifact: just-ai-mcp-linux-x86_64
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            artifact: just-ai-mcp-macos-x86_64
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            artifact: just-ai-mcp-macos-aarch64
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            artifact: just-ai-mcp-windows-x86_64.exe
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: Cache Cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: cargo-${{ runner.os }}-${{ matrix.target }}-${{ hashFiles('**/Cargo.lock') }}
-
-      - name: Build MCP
-        run: cargo build --release --manifest-path apps/just-ai-mcp/Cargo.toml --target ${{ matrix.target }}
-
-      - name: Upload artifact
+      - name: Upload just-ai-mcp
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: target/${{ matrix.target }}/release/just-ai-mcp*
+          name: just-ai-mcp-${{ matrix.artifact }}
+          path: target/${{ matrix.target }}/release/just-ai-mcp${{ matrix.suffix }}
+          if-no-files-found: error
 
-  # -------------------------------------------------------------------
   # Docker images
   # -------------------------------------------------------------------
   docker:

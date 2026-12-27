@@ -13,3 +13,12 @@ accepted the workspace rerun first. Intel MCP must wait for Docker in the same
 run. Inspect the latest attempt and its job IDs before retrying. Keep the
 original SHA. Do not restart all jobs, retry test failures, publish artifacts
 manually or move checks to a workstation as a workaround.
+
+## Build matrix
+
+CI builds just-ai and just-ai-mcp together with the locked workspace on Linux
+x86_64, Windows x86_64, Intel macOS and Apple Silicon. Intel uses macos-15-intel
+to avoid competing for the ARM pool. Each job uploads two separate artifacts
+with the original download names. Paths select the executable exactly, including
+the Windows suffix. A missing binary fails the job. Workspace and desktop tests
+retain their own macOS jobs, bringing the full macOS total from six to four.

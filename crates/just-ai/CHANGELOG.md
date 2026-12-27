@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Share a locked release build for CLI and MCP per target, with separate binary artifacts.
+
 - Document targeted recovery for hosted macOS jobs that never started.
 
 ### Fixed
